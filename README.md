@@ -5,7 +5,7 @@ A two-process lab for a tricky LLM gateway failure. A provider receives your req
 Run on Node.js 24 with no npm dependencies. SQLite stores a single shared **output-token budget**. The gateway accepts a small non-streaming subset of Chat Completions. The demo provider echoes words and runs offline.
 
 ```sh
-node --test gateway.test.mjs
+node --test
 node provider.mjs
 # In another terminal set GATEWAY_KEY to a local test value and run
 node gateway.mjs
@@ -25,7 +25,20 @@ curl http://127.0.0.1:8080/usage -H "Authorization: Bearer $GATEWAY_KEY"
 | Known rejection such as 429 | rejected | zero |
 | Disconnect, ambiguous status or invalid usage | uncertain | requested maximum |
 
-The local transaction reserves capacity before any network call. A duplicate ID returns 409, including after restart. No response body is cached. A process crash may leave active rows. Inspect the ledger and compare with provider receipts before manually releasing ambiguous holds.
+The local transaction reserves capacity before any network call. A duplicate ID returns 409, including after restart. No response body is cached.
+
+## Reconcile an uncertain request
+
+Use the local CLI only after matching a provider receipt to the exact request ID. The CLI trusts the operator's evidence and does not contact the provider. For example, suppose a different request named `draft-2` reserved 8 units, the connection dropped, and receipt `usage-73` confirms 3 output tokens.
+
+```sh
+node reconcile.mjs meter.sqlite draft-2 3 usage-73
+# {"id":"draft-2","reserved":8,"charged":3,"released":5,"applied":true}
+```
+
+The command atomically settles the hold and stores the request ID, receipt reference, original reservation, actual usage and UTC time in `reconciliations`. Use a short nonsecret reference (letters, digits, dot, dash or underscore). An identical retry releases zero additional units. A conflicting receipt, excess charge or unknown ID fails without changing the balance. Use zero only when explicitly confirmed. The original request key still returns 409.
+
+A process crash may leave active rows. The CLI refuses to modify those because an active provider call might still finish. There is no HTTP endpoint to release reservations.
 
 Set BUDGET to change the total (default 10000). To opt into a real service, set MODEL_URL to a trusted HTTPS chat completions endpoint, MODEL_ID to an upstream model name and MODEL_TOKEN to a server-side credential. Then use model alias `remote`. Requests can incur provider charges. Only the demo is tested here. Keep credentials outside the repository.
 
